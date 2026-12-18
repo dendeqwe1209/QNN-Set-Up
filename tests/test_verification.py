@@ -34,6 +34,8 @@ class ClassicalTests(unittest.TestCase):
             self.assertLessEqual(f[0]-f[1],0)
 
     def test_degenerate_domain(self):
+        # Miền [1, 1] × [0, 0] chỉ chứa điểm (1, 0). Tại đó, đầu ra là (3, 0),
+        # nên cả cận dưới và cận trên của hiệu hai đầu ra đều bằng 3.
         r=compare(toy(),box([1,1,0,0]))
         for result in r.values():
             self.assertEqual(result["margin"],(3,3))
