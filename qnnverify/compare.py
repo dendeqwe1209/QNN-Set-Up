@@ -1,12 +1,19 @@
 """Điều phối các verifier trên cùng model, domain và property."""
 from fractions import Fraction as F
-from . import interval,polyhedra,deeppoly,crown
+from functools import partial
+from . import interval, polyhedra, deeppoly, crown
 
-def compare(layers,domain,c=(F(1),F(-1))):
+
+def methods(*, project=False):
+    """Interval có hai cách tính margin. Mỗi lần gọi đều tự tính lại cận."""
     return {
-        "Polyhedra exact":polyhedra.verify(layers,domain,c),
-        "Interval outputs":interval.verify(layers,domain,c,direct=False),
-        "Interval margin":interval.verify(layers,domain,c,direct=True),
-        "DeepPoly":deeppoly.verify(layers,domain,c),
-        "CROWN":crown.verify(layers,domain,c),
+        "Polyhedra exact": partial(polyhedra.verify, project=project),
+        "Interval outputs": partial(interval.verify, direct=False),
+        "Interval margin": partial(interval.verify, direct=True),
+        "DeepPoly": deeppoly.verify,
+        "CROWN": crown.verify,
     }
+
+
+def compare(layers, domain, c=(F(1), F(-1))):
+    return {name: verify(layers, domain, c) for name, verify in methods().items()}

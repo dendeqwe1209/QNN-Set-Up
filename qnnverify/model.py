@@ -10,13 +10,14 @@ def dot(a, b):
     return sum((x*y for x, y in zip(a, b)), F(0))
 
 def box(values):
-    """Miền input 2D: (x1_min, x1_max, x2_min, x2_max)."""
-    if len(values) != 4:
-        raise ValueError("Cần đúng 4 cận.")
-    l1, h1, l2, h2 = map(rational, values)
-    if l1 > h1 or l2 > h2:
+    """Ghép các cặp (lower, upper) theo thứ tự x1, ..., xd."""
+    if not values or len(values) % 2:
+        raise ValueError("Mỗi input cần một cặp cận.")
+    vals = tuple(map(rational, values))
+    bounds = tuple(zip(vals[::2], vals[1::2]))
+    if any(l > h for l, h in bounds):
         raise ValueError("Lower bound phải <= upper bound.")
-    return ((l1, h1), (l2, h2))
+    return bounds
 
 @dataclass(frozen=True)
 class Layer:
@@ -34,11 +35,26 @@ def toy(bias=1):
               (rational(bias), F(0)), False),
     )
 
+def scaled_toy(inputs, bias=1):
+    """Mạng d-2-2-2. Với d=2 ta khôi phục đúng ví dụ giải tay.
+
+    Mỗi hàng có chuẩn L1 bằng 2, nên cả hai preactivation vẫn có
+    khoảng [-2,2] trên box đơn vị. Mọi input đều có trọng số khác 0
+    ở hàng đầu. Hàng hai tạo các hướng khác nhau cho từng cột.
+    """
+    if not 2 <= inputs <= 10:
+        raise ValueError("Số input phải nằm trong [2, 10].")
+    first, second, last = toy(bias)
+    ramp = tuple(inputs - 1 - 2*i for i in range(inputs))
+    norm = sum(map(abs, ramp))
+    weights = ((F(2, inputs),) * inputs, tuple(F(2*t, norm) for t in ramp))
+    return Layer(weights, first.b, True), second, last
+
 def validate(layers, domain):
-    """MVP hỗ trợ input 2D, output 2D và các lớp affine/ReLU."""
-    if len(domain) != 2 or any(l > h for l, h in domain):
+    """Hỗ trợ input d chiều, output 2D và các lớp affine/ReLU."""
+    if not domain or any(l > h for l, h in domain):
         raise ValueError("Miền input không hợp lệ.")
-    n = 2
+    n = len(domain)
     if not layers:
         raise ValueError("Mạng rỗng.")
     for layer in layers:
@@ -51,8 +67,7 @@ def validate(layers, domain):
 def forward(layers, x):
     """Tính từng layer, trả về output và trace trước/sau ReLU."""
     v = tuple(map(rational, x))
-    if len(v) != 2:
-        raise ValueError("Input phải có hai chiều.")
+    validate(layers, tuple((t, t) for t in v))
     trace = []
     for layer in layers:
         z = tuple(dot(w, v)+b for w, b in zip(layer.W, layer.b))

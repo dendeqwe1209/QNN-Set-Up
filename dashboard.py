@@ -1,6 +1,6 @@
 """Giao diện nghiên cứu chạy local bằng Streamlit."""
 import streamlit as st
-from qnnverify.model import toy,box,forward,rational
+from qnnverify.model import scaled_toy,box,forward,rational
 from qnnverify.compare import compare
 from qnnverify import quantum
 from qnnverify.visualize import classical_figure,quantum_figure
@@ -10,32 +10,63 @@ from app import fmt
 st.set_page_config(page_title="QNN Verification Lab",layout="wide")
 st.title("QNN Verification Lab")
 st.caption("MVP: classical ReLU verification → quantum circuit pilot")
-mode=st.sidebar.radio("Model",["Classical ReLU","Quantum RY/CNOT"])
+mode=st.sidebar.radio("Model",["Classical ReLU","Benchmark classical","Quantum RY/CNOT"])
 st.markdown("**VERIFIED:** cận dưới margin > 0. **VIOLATED:** có phản ví dụ. **UNKNOWN:** chưa chứng minh được.")
 try:
-    if mode=="Classical ReLU":
-        a,b=st.sidebar.slider("x1 domain",-5.0,5.0,(-1.0,1.0),step=.1)
-        c,d=st.sidebar.slider("x2 domain",-5.0,5.0,(-1.0,1.0),step=.1)
+    if mode == "Benchmark classical":
+        from qnnverify.benchmark import benchmark, csv_text
+        from qnnverify.visualize import benchmark_figure
+        st.subheader("Thời gian kiểm chứng theo số đầu vào")
+        st.write("Mạng d → 2 → 2 → 2, miền [-1, 1]ᵈ, bias đầu ra 1. "
+                 "Interval được đo riêng theo hai cách tính margin.")
+        with st.form("settings"):
+            start, stop = st.slider("Số đầu vào", 2, 10, (2, 10))
+            repeats = st.number_input("Số lần đo mỗi cấu hình", 2, 200, 30)
+            warmup = st.number_input("Số lần chạy khởi động", 0, 20, 3)
+            run = st.form_submit_button("Chạy benchmark")
+        if run:
+            with st.spinner("Đang đo từng phương pháp..."):
+                st.session_state.benchmark_rows = benchmark(start, stop, repeats, warmup)
+        rows = st.session_state.get("benchmark_rows")
+        if rows:
+            st.caption(f"Lần đo gần nhất · {rows[0]['repeats']} lần đo, "
+                       f"{rows[0]['warmup']} lần khởi động mỗi cấu hình. "
+                       "Thời gian trên máy chạy Streamlit, gồm cả bước chiếu của Polyhedra.")
+            fig = benchmark_figure(rows)
+            st.pyplot(fig)
+            plt.close(fig)
+            st.dataframe([{k: v for k, v in row.items()
+                           if k not in ("samples_ns", "repeats", "warmup", "seed")}
+                          for row in rows], hide_index=True)
+            st.download_button("Tải CSV kèm số đo gốc", csv_text(rows),
+                               "classical_benchmark.csv", "text/csv")
+    elif mode=="Classical ReLU":
+        count = st.sidebar.slider("Số node đầu vào", 2, 10, 2)
+        bounds = [st.sidebar.slider(f"x{i+1} domain", -5.0, 5.0, (-1.0, 1.0), step=.1)
+                  for i in range(count)]
         bias=st.sidebar.number_input("Output bias",value=1.0,step=.5)
-        domain=box([a,b,c,d])
-        layers=toy(bias)
+        domain = box([v for pair in bounds for v in pair])
+        layers = scaled_toy(count, bias)
+        st.write(f"Kiến trúc {count} → 2 → 2 → 2")
+        with st.expander("Trọng số lớp đầu"):
+            st.table([{f"x{i+1}": str(t) for i, t in enumerate(row)} for row in layers[0].W])
         st.latex(r"f_1= b+v_1+v_2,\quad f_2=v_2,\quad f_1-f_2>0")
         results=compare(layers,domain)
         st.table([{"Method":name,"f1":fmt(r["outputs"][0]),"f2":fmt(r["outputs"][1]),
                    "Margin":fmt(r["margin"]),"Status":r["status"]}
                   for name,r in results.items()])
-        fig=classical_figure(domain,results)
-        st.pyplot(fig); plt.close(fig)
+        if count == 2:
+            fig=classical_figure(domain,results)
+            st.pyplot(fig); plt.close(fig)
         r=results["Polyhedra exact"]
         st.write("Exact argmin:",tuple(map(str,r["argmin"])))
         if r["witness"] is not None:
             st.error("Counterexample: "+str(tuple(map(str,r["witness"]))))
         st.subheader("Forward một input")
-        x=st.number_input("x1",value=0.0)
-        y=st.number_input("x2",value=0.0)
-        out,trace=forward(layers,[x,y])
+        point = [st.number_input(f"x{i+1}", value=0.0) for i in range(count)]
+        out,trace=forward(layers, point)
         st.write("Output:",tuple(map(str,out)))
-        if not (a<=x<=b and c<=y<=d):
+        if not all(a <= x <= b for (a, b), x in zip(bounds, point)):
             st.caption("Điểm nằm ngoài miền kiểm chứng.")
         st.table([{"Layer":i,"Pre":str(tuple(map(str,z))),"Post":str(tuple(map(str,v)))}
                   for i,(z,v) in enumerate(trace,1)])

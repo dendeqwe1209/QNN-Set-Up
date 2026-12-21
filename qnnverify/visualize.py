@@ -63,3 +63,25 @@ def finish(fig,path,show):
     if show:
         plt.show()
     plt.close(fig)
+
+
+def benchmark_figure(rows):
+    """Thang log cho phép nhìn rõ cả IBP và Polyhedra trên cùng hình."""
+    fig, ax = plt.subplots(figsize=(9, 5), layout="constrained")
+    for name in dict.fromkeys(r["method"] for r in rows):
+        data = [r for r in rows if r["method"] == name]
+        xs = [r["inputs"] for r in data]
+        line, = ax.plot(xs, [r["median_ms"] for r in data], "o-", label=name)
+        ax.fill_between(xs, [r["p25_ms"] for r in data],
+                        [r["p75_ms"] for r in data], color=line.get_color(), alpha=.16)
+    ax.set_xticks(sorted({r["inputs"] for r in rows}))
+    from matplotlib.ticker import LogLocator, FuncFormatter
+    ax.set_yscale("log")
+    ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1, 2, 5)))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.set_xlabel("Số node đầu vào (d)")
+    ax.set_ylabel("Thời gian mỗi lần kiểm chứng (ms, thang log)")
+    ax.set_title("Mạng d → 2 → 2 → 2   |   Trung vị và khoảng P25–P75")
+    ax.grid(alpha=.2, which="both")
+    ax.legend(loc="center left", bbox_to_anchor=(1, .5))
+    return fig

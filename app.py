@@ -1,7 +1,7 @@
 """CLI: kiểm tra một input và chứng nhận property trên cả miền."""
 import argparse
-from fractions import Fraction as F
-from qnnverify.model import toy,box,forward,rational
+from pathlib import Path
+from qnnverify.model import scaled_toy,box,forward,rational
 from qnnverify.compare import compare
 from qnnverify import quantum
 
@@ -11,31 +11,56 @@ def fmt(bounds):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     subs=parser.add_subparsers(dest="mode",required=True)
-    classical=subs.add_parser("classical",help="Mạng ReLU 2-2-2-2")
-    classical.add_argument("--box",nargs=4,default=["-1","1","-1","1"])
+    classical=subs.add_parser("classical",help="Mạng ReLU d-2-2-2")
+    classical.add_argument("--inputs", type=int, default=2, choices=range(2, 11))
+    classical.add_argument("--box", nargs="+", help="d cặp cận, mặc định [-1,1] mỗi chiều")
     classical.add_argument("--bias",default="1")
-    classical.add_argument("--point",nargs=2,default=["0","0"])
+    classical.add_argument("--point", nargs="+", help="d tọa độ, mặc định toàn 0")
+    bench = subs.add_parser("benchmark", help="Đo thời gian các verifier classical")
+    bench.add_argument("--start", type=int, default=2)
+    bench.add_argument("--stop", type=int, default=10)
+    bench.add_argument("--repeats", type=int, default=30)
+    bench.add_argument("--warmup", type=int, default=3)
+    bench.add_argument("--seed", type=int, default=42)
+    bench.add_argument("--csv", type=Path, help="Xuất cả số đo thô và thống kê")
     q=subs.add_parser("quantum",help="RY + tùy chọn CNOT")
     q.add_argument("--qubits",type=int,choices=[1,2],default=2)
     q.add_argument("--angle",nargs=2,default=["-1","1"])
     q.add_argument("--theta",default="0")
     q.add_argument("--point",default=None)
     q.add_argument("--segments",type=int,default=16)
-    for sub in (classical,q):
+    for sub in (classical,bench,q):
         sub.add_argument("--plot",help="Đường dẫn hình PNG")
         sub.add_argument("--show",action="store_true",help="Mở biểu đồ matplotlib")
     args=parser.parse_args()
     try:
-        if args.mode=="classical":
-            domain=box(args.box)
-            layers=toy(args.bias)
+        if args.mode == "benchmark":
+            from qnnverify.benchmark import benchmark, csv_text
+            rows = benchmark(args.start, args.stop, args.repeats, args.warmup, args.seed)
+            print(" d  Method             median_ms    p25_ms    p75_ms   margin          status")
+            for r in rows:
+                bounds = fmt((r["lower"], r["upper"]))
+                print(f"{r['inputs']:2}  {r['method']:18} {r['median_ms']:9.4f} "
+                      f"{r['p25_ms']:9.4f} {r['p75_ms']:9.4f}   {bounds:15} {r['status']}")
+            if args.csv:
+                args.csv.write_text(csv_text(rows), encoding="utf-8", newline="")
+            if args.plot or args.show:
+                from qnnverify.visualize import benchmark_figure, finish
+                finish(benchmark_figure(rows), args.plot, args.show)
+        elif args.mode=="classical":
+            domain = box(args.box or [-1, 1] * args.inputs)
+            layers = scaled_toy(args.inputs, args.bias)
+            if args.inputs != 2 and (args.show or args.plot):
+                parser.error("Đồ thị miền chỉ hỗ trợ 2D. Dùng benchmark --plot để vẽ thời gian.")
+            if len(domain) != args.inputs or (args.point and len(args.point) != args.inputs):
+                parser.error("Cần d cặp cận cho --box và d tọa độ cho --point.")
             results=compare(layers,domain)
             print("Method                    f1             f2             margin         status")
             for name,r in results.items():
                 print(f"{name:25} {fmt(r['outputs'][0]):14} {fmt(r['outputs'][1]):14} {fmt(r['margin']):14} {r['status']}")
                 if r.get("witness") is not None:
                     print("  Counterexample:",tuple(map(str,r["witness"])))
-            point=tuple(map(rational,args.point))
+            point=tuple(map(rational, args.point or [0] * args.inputs))
             output,trace=forward(layers,point)
             print("Point:",tuple(map(str,point)),"->",tuple(map(str,output)))
             if not all(l<=x<=u for x,(l,u) in zip(point,domain)):

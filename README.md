@@ -40,7 +40,25 @@ Kết quả tham chiếu trên mạng mặc định (không phải benchmark th�
 | DeepPoly | 1 | 4 | VERIFIED |
 | CROWN | 1 | 4 | VERIFIED |
 
-Polyhedra dùng phân nhánh ReLU và tìm đỉnh trong input-space 2D; không phụ thuộc LP floating point. Đây là một cách triển khai exact reachability, không phải bản sao API MATLAB. DeepPoly dùng symbolic bounds + backsubstitution; CROWN dùng backward coefficients, IBP prebounds và cùng heuristic ReLU cho so sánh công bằng. Cả hai là phiên bản tuyến tính giáo dục, không phải toàn bộ tính năng của thư viện verifier gốc.
+Ở ví dụ 2D, Polyhedra dùng phân nhánh ReLU và tìm đỉnh trong miền đầu vào; không phụ thuộc LP floating point. Đây là một cách triển khai exact reachability, không phải bản sao API MATLAB. DeepPoly dùng symbolic bounds + backsubstitution; CROWN dùng backward coefficients, IBP prebounds và cùng heuristic ReLU cho so sánh công bằng. Cả hai là phiên bản tuyến tính giáo dục, không phải toàn bộ tính năng của thư viện verifier gốc.
+
+### Đo thời gian với 2 đến 10 node đầu vào
+
+Chạy một mạng 10 đầu vào hoặc đo lần lượt từng kích thước theo bước 1.
+
+```bash
+python app.py classical --inputs 10
+python app.py classical --inputs 3 --box -1 1 0 2 -2 1 --point 1 0 -1
+python app.py benchmark --start 2 --stop 10 --repeats 100 --warmup 10 --seed 42 --csv timing.csv --plot timing.png
+```
+
+Bỏ `--plot timing.png` nếu chưa cài matplotlib. Lệnh `benchmark` mặc định chạy 3 lần khởi động và 30 lần đo cho mỗi cấu hình. Để đo riêng 10 đầu vào, đặt `--start 10 --stop 10`. Trên Streamlit, chọn **Classical ReLU** để đổi số node và cận từng biến, hoặc **Benchmark classical** để đo, xem biểu đồ và tải CSV. Hình miền đầu vào chỉ dùng cho 2D.
+
+Mạng **d → 2 → 2 → 2** giữ nguyên hai lớp ẩn, lớp ra và điều kiện f1 > f2. Cả d đầu vào đều tham gia. Trọng số lớp đầu được chuẩn hóa để cận từng neuron trước ReLU vẫn là [-2,2] trên miền [-1,1]ᵈ. Cách dựng này khôi phục đúng mạng giải tay khi d=2. Polyhedra tính cả miền ảnh của lớp affine đầu tiên bằng số hữu tỉ. Cách làm này cần lớp đầu có đúng 2 neuron khi d > 2.
+
+[Xem bảng thời gian, điều kiện đo và giới hạn diễn giải](docs/results/README.md) · [CSV kèm số đo gốc](docs/results/classical_2_10.csv) · [Công thức kiểm tra độc lập](docs/MATH.md)
+
+![Thời gian kiểm chứng theo số đầu vào](docs/results/classical_2_10.png)
 
 ## 3. Phase 2 — Quantum pilot
 
@@ -78,6 +96,9 @@ Chọn Classical hoặc Quantum, đổi miền input/bias/offset, chạy kiểm 
 | qnnverify/crown.py | Backward bound propagation qua affine/ReLU. |
 | qnnverify/quantum.py | Statevector và chứng nhận riêng cho mạch lượng tử pilot. |
 | qnnverify/compare.py | Chạy 4 phương pháp, 5 cấu hình so sánh. |
+| qnnverify/benchmark.py | Đo từng verifier, tổng hợp trung vị, tứ phân vị và xuất CSV. |
+| tests/test_scaling.py | Đối chiếu nghiệm giải tích, phép chiếu, phản ví dụ và thống kê. |
+| tests/test_dashboard.py | Kiểm tra Streamlit ở 10 đầu vào và chạy benchmark khi đã cài GUI. |
 | qnnverify/visualize.py | Vẽ miền input/output và khoảng margin. |
 | tests/test_verification.py | Regression, counterexample, degenerate box, kiểm tra soundness trên các mạng nhỏ, quantum. |
 | docs/MATH.md | Công thức, giả định, tiêu chí kết luận và lộ trình nghiên cứu. |

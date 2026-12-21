@@ -6,7 +6,7 @@ from .relaxation import relu_lines
 def backsub(coeff, bias, nodes, domain, upper):
     """Thay biến từ node cuối về input, chọn bound theo dấu hệ số."""
     coeff = dict(coeff)
-    for i in range(len(nodes)-1,1,-1):
+    for i in range(len(nodes)-1, len(domain)-1, -1):
         a = coeff.pop(i,F(0))
         if not a:
             continue
@@ -16,14 +16,14 @@ def backsub(coeff, bias, nodes, domain, upper):
         bias += a*b
         for j,t in w.items():
             coeff[j] = coeff.get(j,F(0))+a*t
-    c = (coeff.get(0,F(0)),coeff.get(1,F(0)))
+    c = tuple(coeff.get(i, F(0)) for i in range(len(domain)))
     lo,hi = linear_bounds(c,bias,domain)
     return (hi if upper else lo), (c,bias)
 
 def verify(layers,domain,c=(F(1),F(-1))):
     validate(layers,domain)
     nodes = [(None,None,b) for b in domain]
-    prev = [0,1]
+    prev = list(range(len(domain)))
     trace = []
     for layer in layers:
         pre = []
