@@ -69,3 +69,45 @@ Aggregate the min of lower bounds and max of upper bounds across all segments. I
 Phase 1: reproduce hand bounds and validate soundness against exact reference for small networks.
 Phase 2 pilot: fixed 1/2-qubit circuit, exact analytic semantics and rational certificate.
 Next: define arbitrary small circuits (RY/RZ/RX/CNOT), fixed trainable parameters, multi-feature box, measurement observable, interval/affine bounds on complex amplitudes or expectation; compare to exact analytic cases and numerical searches (search is not proof). Introduce multi-qubit entanglement and noise only after semantics and soundness checks. A classical ReLU verifier cannot simply be reused unchanged because gates are trigonometric/unitary rather than piecewise affine.
+
+## Scaling study: độ phức tạp và hoạt động trong code
+
+Đặt d là số input, L là số lớp affine **kể cả output**,
+N là chiều rộng các lớp ẩn, M=2 là số output. Đặt n_0=d,
+n_l là kích thước lớp l, E=sum(n_l*n_(l-1)). Với mạng dense
+width N và M cố định, E=O(dN+LN²). Đây là cận trên số phép toán
+số học, chưa tính độ dài bit của toán hạng Fraction.
+
+| Cấu hình | Cận tham khảo | Từ code |
+|---|---|---|
+| Interval | O(E) | Một lần propagate, mỗi linear_bounds duyệt các hệ số. Tính margin trực tiếp thêm một phép gộp lớp cuối. |
+| CROWN | O((M+1)E) = O(E) khi M=2 | Một propagate, 2(M+1)=6 backward; mỗi backward đi qua toàn bộ các ma trận. Phiên bản hiện tại không tính backward riêng cho mọi neuron trung gian. |
+| DeepPoly | O(L²N³+LdN²) khi M cố định | Hai backsub mỗi preactivation, thêm hai cho margin. Mỗi backsub quét node trước đó, xử lý các cạnh của biểu thức được chọn nếu hệ số hiện hành khác 0. Cận worst-case với mạng dense. |
+| Polyhedra exact | O(2^k C_region) + C_init | Với k ReLU không xác định, tối đa 2^k activation patterns. Mỗi region cần tạo affine forms, kiểm tra/cắt đa giác và lấy cực trị. C_region bao chi phí xử lý một vùng qua mạng. |
+
+Cận của DeepPoly đến từ tổng chi phí của các backsub: mỗi neuron lớp l
+có thể duyệt O(dN+lN²) số hạng của mạng trước đó; cộng theo n_l và
+l cho cận ở bảng. Số hạng thực tế có thể thấp hơn do hệ số bằng 0.
+Số node được quét và số hạng thực sự thay thế được đo riêng.
+
+Trong code Polyhedra, không gian xử lý luôn 2D. Nếu đầu vào d>2 thì
+lớp affine đầu cần đúng 2 output. Ảnh của box qua lớp đó là zonotope
+với tối đa 2d đỉnh. Sau bước j, hull có tối đa 2j đỉnh (một đoạn
+Minkowski chỉ thêm tối đa hai hướng cạnh). Sắp xếp các ứng viên và
+tính hull qua d bước tốn O(d² log d) phép so sánh/hình học.
+Lưu tiền ảnh dài j vào từng đỉnh thêm O(d³) thao tác sao chép tham
+chiếu theo cận trên. Chi phí này nằm trong C_init. Khi d=2, benchmark
+width/depth cắt trực tiếp trên box, không cần first-layer projection.
+Số vùng trong 2D còn bị chặn bởi hình học: trên một vùng lồi có m
+đường cắt affine, tối đa 1+m(m+1)/2 mảnh. Qua nhiều lớp, các cận
+nhân lên. Vì vậy 2^k là cận theo activation pattern, không phải
+công thức dự đoán số region thực tế của mạng bất kỳ.
+
+Fraction thực hiện phép toán số nguyên lớn; chi phí phụ thuộc vào
+bit length tử/mẫu và thuật toán rút gọn phân số. Các cột
+max_numerator_bits/max_denominator_bits là cực đại **quan sát tại
+điểm đo**, gồm đầu vào, trọng số, các cận/biểu thức và hình học
+được xử lý. Chúng không tuyên bố bao hết mọi số tạm trong Python.
+Không suy ra Big-O bằng cách nhìn đường runtime trên thang log.
+
+[Quy trình đo, số liệu thực tế, các trường hợp UNKNOWN](results/study/README.md).

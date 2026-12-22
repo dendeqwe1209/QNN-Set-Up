@@ -1,0 +1,16 @@
+{
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "affinity_cpus": 9,
+  "measurements": 4200,
+  "network_seeds": [
+    11,
+    22,
+    33
+  ],
+  "order_seed": 42,
+  "warmup": 3,
+  "repeats": 20,
+  "max_regions": 4096
+}

@@ -75,12 +75,18 @@ def forward(layers, x):
         trace.append((z, v))
     return v, trace
 
-def linear_bounds(c, b, bounds):
+def linear_bounds(c, b, bounds, *, metrics=None):
     """Min/max của c^T x+b trên một box; đổi cận khi hệ số âm."""
     lo = hi = b
+    if metrics is not None:
+        metrics.add("bound_terms", len(c))
+        metrics.add("bound_minmax", 2 * len(c))
+        metrics.observe(c, b, bounds)
     for a, (l, u) in zip(c, bounds):
         lo += min(a*l, a*u)
         hi += max(a*l, a*u)
+        if metrics is not None:
+            metrics.observe(lo, hi)
     return lo, hi
 
 def status(lower, witness=None):
@@ -88,3 +94,36 @@ def status(lower, witness=None):
     if lower > 0:
         return "VERIFIED"
     return "VIOLATED" if witness is not None else "UNKNOWN"
+
+
+def deep_toy(width, depth, seed):
+    """Mạng 2 -> width x (depth-1 hidden ReLU) -> 2.
+
+    depth đếm cả affine output (L). Random có seed; mỗi hàng trọng số
+    hidden có chuẩn L1=2, output có chuẩn L1=1. Bias hidden thuộc
+    {-1/2, -1/4, 0, 1/4, 1/2}. Output bias cố định (1/4, 0).
+    Seed output riêng: cùng width thì output không đổi khi tăng depth.
+    """
+    from random import Random
+    if width < 2 or depth < 2:
+        raise ValueError("Cần width >= 2, depth >= 2.")
+    rng = Random(seed)
+    output_rng = Random(f"output:{seed}")
+
+    def row(size, norm, generator):
+        raw = [generator.randint(-3, 3) for _ in range(size)]
+        if not any(raw):
+            raw[0] = 1
+        total = sum(map(abs, raw))
+        return tuple(F(norm * a, total) for a in raw)
+
+    layers = []
+    size = 2
+    for _ in range(depth-1):
+        W = tuple(row(size, 2, rng) for _ in range(width))
+        b = tuple(F(rng.randint(-2, 2), 4) for _ in range(width))
+        layers.append(Layer(W, b, True))
+        size = width
+    layers.append(Layer(tuple(row(size, 1, output_rng) for _ in range(2)),
+                        (F(1, 4), F(0)), False))
+    return tuple(layers)

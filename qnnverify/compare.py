@@ -4,10 +4,10 @@ from functools import partial
 from . import interval, polyhedra, deeppoly, crown
 
 
-def methods(*, project=False):
+def methods(*, project=False, max_regions=4096):
     """Interval có hai cách tính margin. Mỗi lần gọi đều tự tính lại cận."""
     return {
-        "Polyhedra exact": partial(polyhedra.verify, project=project),
+        "Polyhedra exact": partial(polyhedra.verify, project=project, max_regions=max_regions),
         "Interval outputs": partial(interval.verify, direct=False),
         "Interval margin": partial(interval.verify, direct=True),
         "DeepPoly": deeppoly.verify,

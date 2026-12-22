@@ -114,3 +114,37 @@ python -m unittest discover -s tests -v
 VERIFIED: lower bound > 0. VIOLATED: có input cụ thể được xác nhận margin <= 0. UNKNOWN: chưa chứng minh được; không có nghĩa là mạng sai. Lưu ý số thập phân hiển thị là làm tròn, quyết định dùng Fraction chính xác.
 
 Tài liệu gốc: [video MATLAB](https://www.youtube.com/watch?v=kINfn-ZYiLY), [DeepPoly](https://files.sri.inf.ethz.ch/website/papers/DeepPoly.pdf), [CROWN](https://arxiv.org/abs/1811.00866).
+
+## 7. Scaling study (input / width / depth)
+
+Thí nghiệm mới giữ nguyên QNN, bổ sung bộ đếm và benchmark Classical:
+
+- Input: d → 2 → 2 → 2 với scaled_toy, d=2..10.
+- Width: 2 → N → N → 2; N=2,4,6,8,12,16.
+- Depth: 2 → [4 × (L−1)] → 2; L=2..6 đếm cả lớp output.
+- Width/depth dùng deep_toy với seed 11,22,33, miền [-1,1]².
+  Polyhedra xử lý trực tiếp input 2D, không chiếu qua lớp ẩn rộng.
+- Mỗi mạng chạy ba giai đoạn độc lập: runtime lặp, bộ đếm hoạt động,
+  peak Python memory qua tracemalloc. Không trộn profiling vào thời gian.
+- Nếu vượt max_regions, ghi LIMIT/UNKNOWN và bỏ cận exact. Các verifier
+  xấp xỉ vẫn chạy; không tính gap khi thiếu reference.
+
+```bash
+python app.py study --axis all --csv study_raw.csv --summary-csv study_summary.csv --plot scaling.png --counts-plot operations.png
+python app.py study --axis width --sizes 2 4 8 16 --seeds 11 22 33 --repeats 20 --warmup 3
+python app.py study --axis depth --sizes 2 3 4 5 6 --max-regions 4096
+```
+
+Trong Streamlit chọn **Scaling study** để thay đổi trục, kích thước,
+seed và ngân sách region, tải dữ liệu gốc/tổng hợp.
+
+- [Báo cáo thực nghiệm mới](docs/results/study/README.md)
+- [Runtime và memory](docs/results/study/runtime_memory.png)
+- [Số đếm và bit length](docs/results/study/work.png)
+- [Dữ liệu gốc từng seed](docs/results/study/measurements.csv) · [Tổng hợp](docs/results/study/summary.csv)
+- [Phân tích Big-O theo code](docs/MATH.md#scaling-study-độ-phức-tạp-và-hoạt-động-trong-code)
+
+`qnnverify/study.py` điều phối các thí nghiệm. `qnnverify/metrics.py`
+định nghĩa bộ đếm được truyền tùy chọn vào verifier. `deep_toy` trong
+`model.py` sinh mạng tái lập được. `tests/test_study.py` kiểm tra số đếm,
+output bất biến khi bật instrumentation, giới hạn region và đối chiếu bounds.

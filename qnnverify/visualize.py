@@ -85,3 +85,95 @@ def benchmark_figure(rows):
     ax.grid(alpha=.2, which="both")
     ax.legend(loc="center left", bbox_to_anchor=(1, .5))
     return fig
+
+
+def _study_layout(rows, nrows):
+    from .study import AXES
+    axes = [a for a in AXES if any(r["axis"] == a for r in rows)]
+    if not axes:
+        raise ValueError("Chưa có dữ liệu study.")
+    fig, grid = plt.subplots(nrows, len(axes), squeeze=False,
+                             figsize=(5.5*len(axes), 3.4*nrows),
+                             layout="constrained")
+    titles = {"input": "Input: d → 2 → 2 → 2",
+              "width": "Width: 2 → N → N → 2",
+              "depth": "Depth: 2 → [4 × (L−1)] → 2"}
+    labels = {"input": "Số input (d)", "width": "Số neuron ẩn (N)",
+              "depth": "Số lớp affine (L, gồm output)"}
+    for column, axis in enumerate(axes):
+        sizes = sorted({int(r["size"]) for r in rows if r["axis"] == axis})
+        grid[0, column].set_title(titles[axis])
+        grid[-1, column].set_xlabel(labels[axis])
+        for ax in grid[:, column]:
+            ax.set_xticks(sizes)
+            ax.grid(alpha=.2, which="both")
+    return fig, grid, axes
+
+
+def _study_series(ax, rows, axis, method, key, *, low=None, high=None,
+                  label=None, color=None, transform=lambda x: x, complete=True):
+    from statistics import median
+    sizes = sorted({int(r["size"]) for r in rows if r["axis"] == axis})
+    mids, lows, highs = [], [], []
+    for size in sizes:
+        data = [r for r in rows if r["axis"] == axis and int(r["size"]) == size
+                and r["method"] == method and (not complete or r["execution"] == "COMPLETE")
+                and r[key] is not None and r[key] != ""]
+        mids.append(median(transform(float(r[key])) for r in data) if data else float("nan"))
+        lows.append(min(transform(float(r[low or key])) for r in data) if data else float("nan"))
+        highs.append(max(transform(float(r[high or key])) for r in data) if data else float("nan"))
+    line, = ax.plot(sizes, mids, "o-", color=color, label=label or method)
+    ax.fill_between(sizes, lows, highs, color=line.get_color(), alpha=.12)
+    return line
+
+
+def study_figure(rows):
+    """Trung vị giữa seed; dải min(P25)..max(P75), không phải CI."""
+    fig, grid, axes = _study_layout(rows, 2)
+    names = list(dict.fromkeys(r["method"] for r in rows))
+    for j, axis in enumerate(axes):
+        for name in names:
+            line = _study_series(grid[0, j], rows, axis, name, "median_ms",
+                                 low="p25_ms", high="p75_ms")
+            _study_series(grid[1, j], rows, axis, name, "peak_python_bytes",
+                          color=line.get_color(), transform=lambda x: x/1024)
+        # Dấu x là thời gian tới cap, tuyệt đối không nối vào đường complete.
+        failed = [r for r in rows if r["axis"] == axis and r["execution"] == "LIMIT"]
+        if failed:
+            grid[0, j].scatter([int(r["size"]) for r in failed],
+                               [float(r["median_ms"]) for r in failed],
+                               marker="x", color="black", label="LIMIT (latency)")
+        for ax in grid[:, j]:
+            ax.set_yscale("log")
+        grid[0, j].set_ylabel("Runtime (ms, log)")
+        grid[1, j].set_ylabel("Peak Python allocation (KiB, log)")
+        grid[0, j].legend(fontsize=8, loc="best")
+    fig.suptitle("Scaling study | Trung vị seed; dải runtime min P25 – max P75")
+    return fig
+
+
+def study_work_figure(rows):
+    """Các chỉ số khác đơn vị: mỗi đường đếm đúng công việc của phương pháp."""
+    fig, grid, axes = _study_layout(rows, 3)
+    colors = dict(zip(("Polyhedra exact", "Interval outputs", "Interval margin", "DeepPoly", "CROWN"),
+                      ("tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple")))
+    terms = [
+        ("Interval margin", "bound_terms", "IBP: interval terms"),
+        ("CROWN", "backward_weight_terms", "CROWN: backward weight terms"),
+        ("DeepPoly", "backsub_coeff_terms", "DeepPoly: substituted coeffs"),
+    ]
+    for j, axis in enumerate(axes):
+        for name, key, label in terms:
+            _study_series(grid[0, j], rows, axis, name, key, label=label, color=colors[name])
+        for key, label in [("final_regions", "Final regions"),
+                           ("split_events", "ReLU splits")]:
+            _study_series(grid[1, j], rows, axis, "Polyhedra exact", key, label=label)
+        for name in ("Polyhedra exact", "Interval margin", "DeepPoly", "CROWN"):
+            _study_series(grid[2, j], rows, axis, name, "max_denominator_bits", color=colors[name])
+        for i, label in enumerate(["Số hạng được xử lý", "Region / split", "Mẫu số quan sát lớn nhất (bit)"]):
+            ax = grid[i, j]
+            ax.set_yscale("symlog", linthresh=1)
+            ax.set_ylabel(label)
+            ax.legend(fontsize=8, loc="best")
+    fig.suptitle("Hoạt động bên trong verifier | Trung vị seed và dải min–max")
+    return fig

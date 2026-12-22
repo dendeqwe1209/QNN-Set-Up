@@ -10,7 +10,7 @@ from app import fmt
 st.set_page_config(page_title="QNN Verification Lab",layout="wide")
 st.title("QNN Verification Lab")
 st.caption("MVP: classical ReLU verification → quantum circuit pilot")
-mode=st.sidebar.radio("Model",["Classical ReLU","Benchmark classical","Quantum RY/CNOT"])
+mode=st.sidebar.radio("Model",["Classical ReLU","Benchmark classical","Scaling study","Quantum RY/CNOT"])
 st.markdown("**VERIFIED:** cận dưới margin > 0. **VIOLATED:** có phản ví dụ. **UNKNOWN:** chưa chứng minh được.")
 try:
     if mode == "Benchmark classical":
@@ -40,6 +40,37 @@ try:
                           for row in rows], hide_index=True)
             st.download_button("Tải CSV kèm số đo gốc", csv_text(rows),
                                "classical_benchmark.csv", "text/csv")
+    elif mode == "Scaling study":
+        from qnnverify.study import AXES, SEEDS, study, summarize
+        from qnnverify.benchmark import csv_text
+        from qnnverify.visualize import study_figure, study_work_figure
+        st.subheader("Scaling độc lập: input, width, depth")
+        st.caption("Width/depth dùng mạng 2D và các seed cố định. Runtime, số đếm và peak Python memory đo bằng ba lượt riêng.")
+        axis = st.selectbox("Trục thực nghiệm", list(AXES), index=1)
+        sizes = st.multiselect("Kích thước", AXES[axis], default=list(AXES[axis]), key=f"sizes_{axis}")
+        seeds = st.multiselect("Network seeds (width/depth)", SEEDS, default=list(SEEDS))
+        repeats = st.number_input("Số lần đo mỗi mạng", 2, 100, 20)
+        warmup = st.number_input("Warm-up mỗi mạng", 0, 20, 3)
+        cap = st.number_input("Giới hạn region", 1, 4096, 4096)
+        if st.button("Chạy scaling study"):
+            if not sizes or not seeds:
+                st.error("Chọn ít nhất một kích thước và một seed.")
+            else:
+                with st.spinner("Đang đo, profiling và đối chiếu exact..."):
+                    st.session_state.study_rows = study(axis, sizes, seeds, repeats, warmup,
+                                                        max_regions=cap)
+        rows = st.session_state.get("study_rows")
+        if rows:
+            st.caption(f"Kết quả lần chạy gần nhất: {rows[0]['axis']}; "
+                       f"{rows[0]['repeats']} lần đo mỗi cấu hình.")
+            for figure in (study_figure, study_work_figure):
+                fig = figure(rows)
+                st.pyplot(fig)
+                plt.close(fig)
+            summary = summarize(rows)
+            st.dataframe(summary, hide_index=True)
+            st.download_button("Tải CSV chi tiết", csv_text(rows), "study_raw.csv", "text/csv")
+            st.download_button("Tải CSV tổng hợp", csv_text(summary), "study_summary.csv", "text/csv")
     elif mode=="Classical ReLU":
         count = st.sidebar.slider("Số node đầu vào", 2, 10, 2)
         bounds = [st.sidebar.slider(f"x{i+1} domain", -5.0, 5.0, (-1.0, 1.0), step=.1)

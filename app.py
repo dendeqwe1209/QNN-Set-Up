@@ -23,13 +23,24 @@ def main():
     bench.add_argument("--warmup", type=int, default=3)
     bench.add_argument("--seed", type=int, default=42)
     bench.add_argument("--csv", type=Path, help="Xuất cả số đo thô và thống kê")
+    study_parser = subs.add_parser("study", help="Scaling theo input / width / depth, kèm profiling")
+    study_parser.add_argument("--axis", choices=["all", "input", "width", "depth"], default="all")
+    study_parser.add_argument("--sizes", type=int, nargs="+", help="Kích thước (chọn đúng một axis)")
+    study_parser.add_argument("--seeds", type=int, nargs="+", default=[11, 22, 33])
+    study_parser.add_argument("--repeats", type=int, default=20)
+    study_parser.add_argument("--warmup", type=int, default=3)
+    study_parser.add_argument("--order-seed", type=int, default=42)
+    study_parser.add_argument("--max-regions", type=int, default=4096)
+    study_parser.add_argument("--csv", type=Path)
+    study_parser.add_argument("--summary-csv", type=Path)
+    study_parser.add_argument("--counts-plot", help="Xuất biểu đồ hoạt động bên trong verifier")
     q=subs.add_parser("quantum",help="RY + tùy chọn CNOT")
     q.add_argument("--qubits",type=int,choices=[1,2],default=2)
     q.add_argument("--angle",nargs=2,default=["-1","1"])
     q.add_argument("--theta",default="0")
     q.add_argument("--point",default=None)
     q.add_argument("--segments",type=int,default=16)
-    for sub in (classical,bench,q):
+    for sub in (classical,bench,study_parser,q):
         sub.add_argument("--plot",help="Đường dẫn hình PNG")
         sub.add_argument("--show",action="store_true",help="Mở biểu đồ matplotlib")
     args=parser.parse_args()
@@ -47,6 +58,26 @@ def main():
             if args.plot or args.show:
                 from qnnverify.visualize import benchmark_figure, finish
                 finish(benchmark_figure(rows), args.plot, args.show)
+        elif args.mode == "study":
+            from qnnverify.study import study, summarize
+            from qnnverify.benchmark import csv_text
+            rows = study(args.axis, args.sizes, args.seeds, args.repeats, args.warmup,
+                         args.order_seed, args.max_regions)
+            print("axis   size   seed        method              ms        KiB    status")
+            for r in rows:
+                print(f"{r['axis']:6} {r['size']:4}   {str(r['network_seed']):11} "
+                      f"{r['method']:18} {r['median_ms']:9.4f} "
+                      f"{r['peak_python_bytes']/1024:9.1f}   {r['execution']} / {r['status']}")
+            if args.csv:
+                args.csv.write_text(csv_text(rows), encoding="utf-8", newline="")
+            if args.summary_csv:
+                args.summary_csv.write_text(csv_text(summarize(rows)), encoding="utf-8", newline="")
+            if args.plot or args.counts_plot or args.show:
+                from qnnverify.visualize import study_figure, study_work_figure, finish
+                if args.plot or args.show:
+                    finish(study_figure(rows), args.plot, args.show)
+                if args.counts_plot:
+                    finish(study_work_figure(rows), args.counts_plot, False)
         elif args.mode=="classical":
             domain = box(args.box or [-1, 1] * args.inputs)
             layers = scaled_toy(args.inputs, args.bias)
